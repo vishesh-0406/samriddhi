@@ -1,0 +1,34 @@
+import { redirect } from "next/navigation";
+import { getAuthAndMemberState } from "@/lib/auth/session";
+import { PinClientGate } from "@/components/auth/PinClientGate";
+import { ROLE_SLOT_META } from "@/types/samriddhi";
+
+export default async function PinPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ reset?: string }>;
+}) {
+  const params = await searchParams;
+  const state = await getAuthAndMemberState();
+
+  if (!state.user) {
+    redirect("/login");
+  }
+
+  const isResetMode = params?.reset === "1";
+
+  if (state.isPinUnlocked && !isResetMode) {
+    redirect("/ledger");
+  }
+
+  return (
+    <PinClientGate
+      userEmail={state.user.email || ""}
+      needsSlotClaim={!state.member}
+      needsPinSetup={!state.hasPin}
+      memberName={state.member?.display_name}
+      roleLabel={state.member ? ROLE_SLOT_META[state.member.role_slot].label : undefined}
+      isResetMode={isResetMode}
+    />
+  );
+}
