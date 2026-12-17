@@ -11,7 +11,7 @@ interface QuickLogBarProps {
   presetCategories?: ExpenseCategory[];
   onSelectPresetCategory: (category: ExpenseCategory) => void;
   onOpenReceipt: () => void;
-  onSubmitNaturalPhrase: (text: string) => Promise<void>;
+  onSubmitNaturalPhrase: (text: string) => Promise<boolean | void>;
 }
 
 export function QuickLogBar({
@@ -28,8 +28,10 @@ export function QuickLogBar({
     if (spoken.trim()) {
       setSubmitting(true);
       try {
-        await onSubmitNaturalPhrase(spoken.trim());
-        setText("");
+        const ok = await onSubmitNaturalPhrase(spoken.trim());
+        if (ok !== false) {
+          setText("");
+        }
       } finally {
         setSubmitting(false);
       }
@@ -47,8 +49,10 @@ export function QuickLogBar({
     if (!value || submitting) return;
     setSubmitting(true);
     try {
-      await onSubmitNaturalPhrase(value);
-      setText("");
+      const ok = await onSubmitNaturalPhrase(value);
+      if (ok !== false) {
+        setText("");
+      }
     } finally {
       setSubmitting(false);
     }

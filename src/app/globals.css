@@ -37,7 +37,25 @@ body {
   background-color: var(--bg-app);
   color: var(--text-primary);
   -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
   overscroll-behavior-y: none;
+}
+
+button,
+a,
+[role="button"] {
+  -webkit-tap-highlight-color: transparent;
+}
+
+.app-scroll-container {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+}
+
+.no-chrome-select {
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 /* Animated Voice Waveform */
@@ -68,6 +86,89 @@ body {
 
 .animate-pin-shake {
   animation: pinShake 0.35s ease-in-out;
+}
+
+/* 3D Floating Rupee Splash Keyframes */
+@keyframes splashFloat3d {
+  0% {
+    transform: translateY(0px) rotateY(0deg);
+  }
+  50% {
+    transform: translateY(-6px) rotateY(180deg);
+  }
+  100% {
+    transform: translateY(0px) rotateY(360deg);
+  }
+}
+
+@keyframes splashSheen {
+  0% {
+    transform: translateX(-140%) skewX(-20deg);
+    opacity: 0;
+  }
+  35% {
+    opacity: 0.45;
+  }
+  70%, 100% {
+    transform: translateX(180%) skewX(-20deg);
+    opacity: 0;
+  }
+}
+
+@keyframes splashShadowPulse {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.45;
+  }
+  50% {
+    transform: scale(0.84);
+    opacity: 0.25;
+  }
+}
+
+@keyframes splashFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.splash-perspective {
+  perspective: 900px;
+}
+
+.splash-float-3d {
+  transform-style: preserve-3d;
+  animation: splashFloat3d 3s ease-in-out infinite;
+}
+
+.splash-sheen-sweep {
+  animation: splashSheen 2.4s ease-in-out 0.15s infinite;
+}
+
+.splash-shadow-pulse {
+  animation: splashShadowPulse 3s ease-in-out infinite;
+}
+
+.splash-fade-up {
+  animation: splashFadeUp 0.55s ease-out 0.15s both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .splash-float-3d,
+  .splash-sheen-sweep,
+  .splash-shadow-pulse {
+    animation: none;
+  }
+  .splash-fade-up {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
 }
 
 /* Clean custom scrollbar */

@@ -18,7 +18,7 @@ const TABS = [
   { href: "/ledger", label: "Ledger", icon: Wallet },
   { href: "/savings", label: "Savings", icon: PiggyBank },
   { href: "/household", label: "Household", icon: Users },
-  { href: "/coach", label: "AI Coach", icon: Sparkles },
+  { href: "/coach", label: "Kautilya", icon: Sparkles },
   { href: "/stats", label: "Stats", icon: BarChart3 },
 ];
 
@@ -56,7 +56,7 @@ export function AppShell({ member, household, children }: AppShellProps) {
   };
 
   return (
-    <div className="mx-auto flex min-h-screen w-full max-w-md flex-col bg-[#F8F7F4] pb-20 dark:bg-[#121211]">
+    <div className="mx-auto flex h-dvh w-full max-w-md flex-col overflow-hidden bg-[#F8F7F4] dark:bg-[#121211]">
       {isNavigating && (
         <div className="fixed left-1/2 top-0 z-50 h-0.5 w-full max-w-md -translate-x-1/2 overflow-hidden bg-transparent">
           <div className="h-full w-1/2 animate-pulse rounded-full bg-[#0F5132] dark:bg-[#45B87E]" />
@@ -64,7 +64,7 @@ export function AppShell({ member, household, children }: AppShellProps) {
       )}
 
       {/* Top Header */}
-      <header className="sticky top-0 z-30 border-b border-[#E7E5E0] bg-[#F8F7F4]/90 px-4 py-3 backdrop-blur-md dark:border-[#2E2D2B] dark:bg-[#121211]/90">
+      <header className="no-chrome-select shrink-0 border-b border-[#E7E5E0] bg-[#F8F7F4]/95 px-4 py-3 backdrop-blur-md dark:border-[#2E2D2B] dark:bg-[#121211]/95">
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-3.5">
             <button
@@ -125,11 +125,11 @@ export function AppShell({ member, household, children }: AppShellProps) {
         </div>
       </header>
 
-      {/* Main Content */}
-      <main className="flex-1 px-4 pt-4">{children}</main>
+      {/* Main Scrollable Content (contained overscroll prevents browser pull-to-refresh) */}
+      <main className="app-scroll-container flex-1 px-4 pt-4 pb-24">{children}</main>
 
       {/* Bottom Tab Bar */}
-      <nav className="fixed bottom-0 left-1/2 z-40 w-full max-w-md -translate-x-1/2 border-t border-[#E7E5E0] bg-white/95 px-1.5 py-1.5 backdrop-blur-md dark:border-[#2E2D2B] dark:bg-[#1C1B1A]/95">
+      <nav className="no-chrome-select fixed bottom-0 left-1/2 z-40 w-full max-w-md -translate-x-1/2 border-t border-[#E7E5E0] bg-white/95 px-1.5 py-1.5 backdrop-blur-md dark:border-[#2E2D2B] dark:bg-[#1C1B1A]/95">
         <div className="grid grid-cols-5 gap-0.5">
           {TABS.map((tab) => {
             const Icon = tab.icon;

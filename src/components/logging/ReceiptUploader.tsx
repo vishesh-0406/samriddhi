@@ -23,7 +23,7 @@ interface ReceiptUploaderProps {
     note: string;
     spent_at?: string | null;
     receipt_path: string | null;
-  }) => Promise<void>;
+  }) => Promise<boolean | void>;
 }
 
 export function ReceiptUploader({ onClose, onConfirmSave }: ReceiptUploaderProps) {
@@ -77,11 +77,13 @@ export function ReceiptUploader({ onClose, onConfirmSave }: ReceiptUploaderProps
     if (!parsed) return;
     setSaving(true);
     try {
-      await onConfirmSave({
+      const ok = await onConfirmSave({
         ...parsed,
         receipt_path: receiptPath,
       });
-      onClose();
+      if (ok !== false) {
+        onClose();
+      }
     } finally {
       setSaving(false);
     }

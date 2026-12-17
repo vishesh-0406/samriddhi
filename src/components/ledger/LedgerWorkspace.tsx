@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Infinity as InfinityIcon, Loader2, ShieldCheck } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import {
@@ -14,6 +15,7 @@ import {
 } from "@/types/samriddhi";
 import {
   formatINR,
+  getDaysAgoISO,
   getISTDayKey,
   getISTMonthKey,
   getTodayISTDayKey,
@@ -31,10 +33,14 @@ interface LedgerWorkspaceProps {
   initialExpenses: Expense[];
 }
 
+const EXPENSE_LIST_COLUMNS =
+  "id, household_id, member_id, amount_inr, category, need_or_want, payment_mode, merchant, note, spent_at, created_at, updated_at";
+
 export function LedgerWorkspace({
   member,
   initialExpenses,
 }: LedgerWorkspaceProps) {
+  const router = useRouter();
   const [expenses, setExpenses] = useState<Expense[]>(initialExpenses);
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null);
   const [pendingQuickLogs, setPendingQuickLogs] = useState<Array<{ id: string; text: string }>>([]);
@@ -43,12 +49,46 @@ export function LedgerWorkspace({
   const [savingEdit, setSavingEdit] = useState(false);
   const [receiptOpen, setReceiptOpen] = useState(false);
   const [savingNumpad, setSavingNumpad] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{
+    text: string;
+    tone: "success" | "error";
+  } | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mutationVersionRef = useRef(0);
 
-  const showToast = (msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(null), 2600);
-  };
+  const showToast = useCallback(
+    (text: string, tone: "success" | "error" = "success") => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      setToast({ text, tone });
+      toastTimerRef.current = setTimeout(() => setToast(null), 2800);
+    },
+    []
+  );
+
+  // Always hydrate fresh expenses from Postgres on mount so prefetched router payloads never show stale ₹0
+  useEffect(() => {
+    let active = true;
+    const fetchVersion = mutationVersionRef.current;
+    const supabase = createClient();
+    const windowStart = getDaysAgoISO(180);
+
+    supabase
+      .from("expenses")
+      .select(EXPENSE_LIST_COLUMNS)
+      .eq("member_id", member.id)
+      .gte("spent_at", windowStart)
+      .order("spent_at", { ascending: false })
+      .limit(400)
+      .then(({ data, error }) => {
+        if (active && !error && data && mutationVersionRef.current === fetchVersion) {
+          setExpenses(data as Expense[]);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [member.id]);
 
   const topSixCategories = useMemo(
     () => computeTopSixCategories(expenses),
@@ -113,17 +153,21 @@ export function LedgerWorkspace({
       ) {
         const nextNW = classified || initialClass;
         const supabase = createClient();
-        await supabase
+        const { error } = await supabase
           .from("expenses")
           .update({ need_or_want: nextNW, category: promotedCat })
           .eq("id", expenseId);
-        setExpenses((prev) =>
-          prev.map((item) =>
-            item.id === expenseId
-              ? { ...item, need_or_want: nextNW, category: promotedCat }
-              : item
-          )
-        );
+        if (!error) {
+          mutationVersionRef.current += 1;
+          setExpenses((prev) =>
+            prev.map((item) =>
+              item.id === expenseId
+                ? { ...item, need_or_want: nextNW, category: promotedCat }
+                : item
+            )
+          );
+          router.refresh();
+        }
       }
     } catch {
       // keep initial heuristic classification if offline
@@ -141,13 +185,14 @@ export function LedgerWorkspace({
     receipt_path?: string | null;
     spent_at?: string | null;
     autoClassifyNote?: boolean;
-  }) => {
+  }): Promise<boolean> => {
     const canonicalCat = normalizeLegacyCategory(payload.category);
     const initialNeedOrWant: NeedOrWant =
       payload.need_or_want ||
       CATEGORY_META[canonicalCat]?.defaultNeedOrWant ||
       "need";
 
+    mutationVersionRef.current += 1;
     const supabase = createClient();
     const { data, error } = await supabase
       .from("expenses")
@@ -164,12 +209,12 @@ export function LedgerWorkspace({
         receipt_path: payload.receipt_path || null,
         spent_at: payload.spent_at || new Date().toISOString(),
       })
-      .select()
+      .select(EXPENSE_LIST_COLUMNS)
       .single();
 
     if (error || !data) {
-      showToast(error?.message || "Failed to log expense");
-      return;
+      showToast(error?.message || "Failed to log expense", "error");
+      return false;
     }
 
     const inserted = data as Expense;
@@ -178,7 +223,8 @@ export function LedgerWorkspace({
     if (selectedDateKey && selectedDateKey !== getISTDayKey(inserted.spent_at)) {
       setSelectedDateKey(null);
     }
-    showToast(`Logged ${formatINR(payload.amount_inr, true)}`);
+    showToast(`Logged ${formatINR(payload.amount_inr, true)}`, "success");
+    router.refresh();
 
     if (payload.autoClassifyNote && payload.note) {
       void refineNeedOrWantInBackground(
@@ -189,9 +235,10 @@ export function LedgerWorkspace({
         initialNeedOrWant
       );
     }
+    return true;
   };
 
-  const handleQuickLogPhrase = async (text: string) => {
+  const handleQuickLogPhrase = async (text: string): Promise<boolean> => {
     const tempId = `pending-${Date.now()}`;
     setPendingQuickLogs((prev) => [{ id: tempId, text }, ...prev]);
 
@@ -203,11 +250,11 @@ export function LedgerWorkspace({
       });
       const data = await res.json();
       if (!res.ok || !data.parsed) {
-        showToast(data.error || "Could not understand expense phrase");
-        return;
+        showToast(data.error || "Could not understand expense phrase", "error");
+        return false;
       }
 
-      await insertExpense({
+      return await insertExpense({
         amount_inr: data.parsed.amount_inr,
         category: data.parsed.category,
         need_or_want: data.parsed.need_or_want,
@@ -216,6 +263,9 @@ export function LedgerWorkspace({
         note: data.parsed.note,
         raw_input: text,
       });
+    } catch {
+      showToast("Network error while logging expense", "error");
+      return false;
     } finally {
       setPendingQuickLogs((prev) => prev.filter((p) => p.id !== tempId));
     }
@@ -226,21 +276,25 @@ export function LedgerWorkspace({
     const target = expenses.find((item) => item.id === id);
     const defaultNW = CATEGORY_META[canonicalCat]?.defaultNeedOrWant || "need";
 
+    mutationVersionRef.current += 1;
     const supabase = createClient();
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from("expenses")
       .update({ category: canonicalCat, need_or_want: defaultNW })
-      .eq("id", id);
+      .eq("id", id)
+      .select(EXPENSE_LIST_COLUMNS)
+      .single();
 
-    if (error) {
-      showToast("Failed to update category");
+    if (error || !data) {
+      showToast(error?.message || "Failed to update category", "error");
       return;
     }
+    const updated = data as Expense;
     setExpenses((prev) =>
-      prev.map((item) =>
-        item.id === id ? { ...item, category: canonicalCat, need_or_want: defaultNW } : item
-      )
+      prev.map((item) => (item.id === id ? updated : item))
     );
+    showToast(`Updated to ${CATEGORY_META[canonicalCat].label}`, "success");
+    router.refresh();
 
     if (target?.note) {
       void refineNeedOrWantInBackground(
@@ -290,6 +344,7 @@ export function LedgerWorkspace({
         // fallback to category default
       }
 
+      mutationVersionRef.current += 1;
       const supabase = createClient();
       const { data, error } = await supabase
         .from("expenses")
@@ -303,11 +358,11 @@ export function LedgerWorkspace({
           spent_at: payload.spent_at,
         })
         .eq("id", id)
-        .select()
+        .select(EXPENSE_LIST_COLUMNS)
         .single();
 
       if (error || !data) {
-        showToast(error?.message || "Failed to update expense");
+        showToast(error?.message || "Failed to update expense", "error");
         return;
       }
 
@@ -320,29 +375,42 @@ export function LedgerWorkspace({
           )
       );
       setEditingExpense(null);
-      showToast("Expense updated");
+      showToast("Expense updated", "success");
+      router.refresh();
     } finally {
       setSavingEdit(false);
     }
   };
 
   const handleDelete = async (id: string) => {
+    mutationVersionRef.current += 1;
     const supabase = createClient();
-    const { error } = await supabase.from("expenses").delete().eq("id", id);
-    if (error) {
-      showToast("Failed to delete expense");
+    const { data, error } = await supabase
+      .from("expenses")
+      .delete()
+      .eq("id", id)
+      .select("id");
+    if (error || !data || data.length === 0) {
+      showToast(error?.message || "Failed to delete expense", "error");
       return;
     }
     setExpenses((prev) => prev.filter((item) => item.id !== id));
-    showToast("Expense deleted");
+    showToast("Expense deleted", "success");
+    router.refresh();
   };
 
   return (
     <div className="space-y-4 pb-36">
       {/* Toast Notification */}
       {toast && (
-        <div className="fixed left-1/2 top-16 z-50 -translate-x-1/2 rounded-full bg-zinc-900 px-4 py-2 text-xs font-semibold text-white shadow-lg dark:bg-[#1F7A4D]">
-          {toast}
+        <div
+          className={`fixed left-1/2 top-16 z-50 -translate-x-1/2 rounded-full px-4 py-2 text-xs font-semibold text-white shadow-lg ${
+            toast.tone === "error"
+              ? "bg-rose-600"
+              : "bg-zinc-900 dark:bg-[#1F7A4D]"
+          }`}
+        >
+          {toast.text}
         </div>
       )}
 
@@ -452,7 +520,7 @@ export function LedgerWorkspace({
           onSave={async (payload) => {
             setSavingNumpad(true);
             try {
-              await insertExpense({
+              const saved = await insertExpense({
                 amount_inr: payload.amount_inr,
                 category: payload.category,
                 payment_mode: payload.payment_mode,
@@ -460,7 +528,9 @@ export function LedgerWorkspace({
                 note: payload.note,
                 autoClassifyNote: payload.hasCustomNote,
               });
-              setNumpadCategory(null);
+              if (saved) {
+                setNumpadCategory(null);
+              }
             } finally {
               setSavingNumpad(false);
             }

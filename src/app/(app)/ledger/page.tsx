@@ -7,6 +7,9 @@ import { getDaysAgoISO } from "@/lib/formatters/currency";
 const EXPENSE_LIST_COLUMNS =
   "id, household_id, member_id, amount_inr, category, need_or_want, payment_mode, merchant, note, spent_at, created_at, updated_at";
 
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
 export default async function LedgerPage() {
   const [{ member }, supabase] = await Promise.all([
     requireUnlockedMember(),

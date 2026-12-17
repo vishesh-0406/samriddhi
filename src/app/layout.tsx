@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { ThemeProvider } from "@/components/ui/ThemeProvider";
+import { SplashIntro } from "@/components/ui/SplashIntro";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -55,7 +56,10 @@ export default function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full font-sans flex flex-col selection:bg-[#0F5132]/15 dark:selection:bg-[#45B87E]/20">
-        <ThemeProvider>{children}</ThemeProvider>
+        <ThemeProvider>
+          <SplashIntro />
+          {children}
+        </ThemeProvider>
       </body>
     </html>
   );

@@ -131,6 +131,7 @@ export function PinClientGate({
         {!slotDone ? (
           <MemberSlotPicker
             userEmail={userEmail}
+            onUseExistingAccount={handleSignOut}
             onClaimed={() => {
               setSlotDone(true);
               router.refresh();

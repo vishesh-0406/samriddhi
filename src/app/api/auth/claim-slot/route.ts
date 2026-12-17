@@ -4,7 +4,10 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { generateFamilyJoinCode } from "@/lib/security/crypto";
 import { ROLE_SLOT_META, RoleSlot } from "@/types/samriddhi";
 
-const VALID_SLOTS: RoleSlot[] = ["dad", "mom", "brother", "me"];
+const VALID_SLOTS: RoleSlot[] = ["me", "brother", "dad", "mom"];
+
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 /**
  * GET /api/auth/claim-slot?joinCode=SAM-XXXX
@@ -40,16 +43,31 @@ export async function GET(request: Request) {
 
   const { data: members } = await admin
     .from("members")
-    .select("role_slot, display_name")
+    .select("id, role_slot, display_name, email, pin_hash")
     .eq("household_id", household.id);
 
-  return NextResponse.json({
-    household,
-    takenSlots: (members || []).map((m) => ({
-      role_slot: m.role_slot,
-      display_name: m.display_name,
-    })),
-  });
+  const claimedMembers = (members || []).filter((m) =>
+    Boolean(m.id || m.email || m.pin_hash)
+  );
+  const takenSet = new Set(claimedMembers.map((m) => m.role_slot as RoleSlot));
+  const availableSlots = VALID_SLOTS.filter((slot) => !takenSet.has(slot));
+
+  return NextResponse.json(
+    {
+      household,
+      takenSlots: claimedMembers.map((m) => ({
+        role_slot: m.role_slot,
+        display_name: m.display_name,
+      })),
+      availableSlots,
+      allClaimed: availableSlots.length === 0,
+    },
+    {
+      headers: {
+        "Cache-Control": "no-store, max-age=0",
+      },
+    }
+  );
 }
 
 /**
@@ -118,6 +136,10 @@ export async function POST(request: Request) {
     householdId = newHousehold.id;
     joinCodeOut = newHousehold.join_code;
   } else {
+    if (mode !== "join") {
+      return NextResponse.json({ error: "Invalid onboarding mode" }, { status: 400 });
+    }
+
     const joinCode = String(body?.joinCode || "").trim().toUpperCase();
     if (!joinCode) {
       return NextResponse.json({ error: "Family join code is required" }, { status: 400 });
@@ -133,6 +155,37 @@ export async function POST(request: Request) {
     }
     householdId = household.id;
     joinCodeOut = household.join_code;
+
+    // Server-side guard: verify target slot is still unclaimed before inserting
+    const { data: existingMembers } = await admin
+      .from("members")
+      .select("id, role_slot, email, pin_hash")
+      .eq("household_id", householdId);
+
+    const claimedSlots = new Set(
+      (existingMembers || [])
+        .filter((m) => Boolean(m.id || m.email || m.pin_hash))
+        .map((m) => m.role_slot as RoleSlot)
+    );
+
+    if (claimedSlots.size >= VALID_SLOTS.length) {
+      return NextResponse.json(
+        {
+          error:
+            "All family slots in this household are already active. Please sign in with your existing account.",
+        },
+        { status: 409 }
+      );
+    }
+
+    if (claimedSlots.has(roleSlot)) {
+      return NextResponse.json(
+        {
+          error: `The ${ROLE_SLOT_META[roleSlot].label} slot is already active. Please choose an available slot or sign in with your existing account.`,
+        },
+        { status: 409 }
+      );
+    }
   }
 
   const { error: mErr } = await admin.from("members").insert({
