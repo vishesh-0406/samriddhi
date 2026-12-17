@@ -1,26 +1,81 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --bg-app: #F8F7F4;
+  --bg-card: #FFFFFF;
+  --bg-elevated: #F1EFEA;
+  --text-primary: #18181B;
+  --text-muted: #71717A;
+  --border-subtle: #E7E5E0;
+  --accent-primary: #0F5132;
+  --accent-primary-hover: #0B3E26;
+  --accent-primary-soft: rgba(15, 81, 50, 0.10);
+  --accent-primary-text: #0F5132;
+  --accent-warm: #C2410C;
+  --accent-warm-soft: rgba(194, 65, 12, 0.10);
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+.dark {
+  --bg-app: #121211;
+  --bg-card: #1C1B1A;
+  --bg-elevated: #262523;
+  --text-primary: #F4F4F5;
+  --text-muted: #A1A1AA;
+  --border-subtle: #2E2D2B;
+  --accent-primary: #1F7A4D;
+  --accent-primary-hover: #19643F;
+  --accent-primary-soft: rgba(69, 184, 126, 0.16);
+  --accent-primary-text: #45B87E;
+  --accent-warm: #EA580C;
+  --accent-warm-soft: rgba(234, 88, 12, 0.16);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+html,
+body {
+  background-color: var(--bg-app);
+  color: var(--text-primary);
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+}
+
+/* Animated Voice Waveform */
+@keyframes wavePulse {
+  0%, 100% {
+    transform: scaleY(0.35);
+    opacity: 0.6;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+.animate-wave-bar {
+  animation: wavePulse 0.9s ease-in-out infinite;
+  transform-origin: center;
+}
+
+/* PIN Error Shake */
+@keyframes pinShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-8px); }
+  40% { transform: translateX(8px); }
+  60% { transform: translateX(-6px); }
+  80% { transform: translateX(6px); }
+}
+
+.animate-pin-shake {
+  animation: pinShake 0.35s ease-in-out;
+}
+
+/* Clean custom scrollbar */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(113, 113, 122, 0.35);
+  border-radius: 9999px;
 }

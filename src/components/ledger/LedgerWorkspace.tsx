@@ -12,8 +12,14 @@ import {
   PaymentMode,
   normalizeLegacyCategory,
 } from "@/types/samriddhi";
-import { formatINR } from "@/lib/formatters/currency";
+import {
+  formatINR,
+  getISTDayKey,
+  getISTMonthKey,
+  getTodayISTDayKey,
+} from "@/lib/formatters/currency";
 import { DayGroupedFeed } from "@/components/ledger/DayGroupedFeed";
+import { DateNavigator } from "@/components/ledger/DateNavigator";
 import { QuickLogBar } from "@/components/logging/QuickLogBar";
 import { computeTopSixCategories } from "@/components/logging/PresetCategoryChips";
 import { NumpadDrawer } from "@/components/logging/NumpadDrawer";
@@ -30,6 +36,7 @@ export function LedgerWorkspace({
   initialExpenses,
 }: LedgerWorkspaceProps) {
   const [expenses, setExpenses] = useState<Expense[]>(initialExpenses);
+  const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null);
   const [pendingQuickLogs, setPendingQuickLogs] = useState<Array<{ id: string; text: string }>>([]);
   const [numpadCategory, setNumpadCategory] = useState<ExpenseCategory | null>(null);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
@@ -48,11 +55,28 @@ export function LedgerWorkspace({
     [expenses]
   );
 
-  const monthTotal = expenses.reduce((sum, e) => sum + Number(e.amount_inr), 0);
-  const needsTotal = expenses
+  const activeDayKeys = useMemo(() => {
+    const keys = new Set<string>();
+    for (const e of expenses) {
+      keys.add(getISTDayKey(e.spent_at));
+    }
+    return keys;
+  }, [expenses]);
+
+  const currentMonthKey = getTodayISTDayKey().slice(0, 7);
+  const currentMonthExpenses = useMemo(
+    () => expenses.filter((e) => getISTMonthKey(e.spent_at) === currentMonthKey),
+    [expenses, currentMonthKey]
+  );
+
+  const monthTotal = currentMonthExpenses.reduce(
+    (sum, e) => sum + Number(e.amount_inr),
+    0
+  );
+  const needsTotal = currentMonthExpenses
     .filter((e) => e.need_or_want === "need")
     .reduce((sum, e) => sum + Number(e.amount_inr), 0);
-  const wantsTotal = expenses
+  const wantsTotal = currentMonthExpenses
     .filter((e) => e.need_or_want === "want")
     .reduce((sum, e) => sum + Number(e.amount_inr), 0);
   const dayOfMonth = Math.max(1, new Date().getDate());
@@ -150,6 +174,10 @@ export function LedgerWorkspace({
 
     const inserted = data as Expense;
     setExpenses((prev) => [inserted, ...prev]);
+    // If filtered to an older date, return to All or jump to inserted day so user sees it immediately
+    if (selectedDateKey && selectedDateKey !== getISTDayKey(inserted.spent_at)) {
+      setSelectedDateKey(null);
+    }
     showToast(`Logged ${formatINR(payload.amount_inr, true)}`);
 
     if (payload.autoClassifyNote && payload.note) {
@@ -370,6 +398,13 @@ export function LedgerWorkspace({
         )}
       </section>
 
+      {/* Mobile-First 7-Day Date Strip + Bottom-Sheet Calendar Trigger */}
+      <DateNavigator
+        activeDayKeys={activeDayKeys}
+        selectedDateKey={selectedDateKey}
+        onSelectDate={setSelectedDateKey}
+      />
+
       {/* Optimistic Quick-Log Pending Cards */}
       {pendingQuickLogs.length > 0 && (
         <div className="space-y-2">
@@ -390,9 +425,11 @@ export function LedgerWorkspace({
         </div>
       )}
 
-      {/* Card-Based Day-Grouped Feed */}
+      {/* Exact Day-by-Day Collapsible Card Feed */}
       <DayGroupedFeed
         expenses={expenses}
+        selectedDateKey={selectedDateKey}
+        onClearDateFilter={() => setSelectedDateKey(null)}
         onEdit={(exp) => setEditingExpense(exp)}
         onUpdateCategory={handleUpdateCategory}
         onDelete={handleDelete}
