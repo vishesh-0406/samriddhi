@@ -5,7 +5,6 @@ import { HouseholdOverviewRow, TempViewGrant } from "@/types/samriddhi";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
-export const preferredRegion = "bom1";
 
 export default async function HouseholdPage() {
   const [{ member, household }, supabase] = await Promise.all([

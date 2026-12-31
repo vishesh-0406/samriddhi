@@ -1,8 +1,6 @@
 import { requireUnlockedMember } from "@/lib/auth/session";
 import { AppShell } from "@/components/ui/AppShell";
 
-export const preferredRegion = "bom1";
-
 export default async function AuthenticatedAppLayout({
   children,
 }: {

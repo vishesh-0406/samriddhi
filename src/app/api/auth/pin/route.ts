@@ -8,8 +8,6 @@ const PIN_COOKIE_NAME = "samriddhi_pin_uid";
 const MAX_ATTEMPTS = 5;
 const LOCK_MINUTES = 5;
 
-export const preferredRegion = "bom1";
-
 /**
  * POST /api/auth/pin
  * body: { action: "setup" | "verify" | "reset", pin: "1234" }

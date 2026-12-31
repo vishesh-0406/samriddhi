@@ -8,7 +8,6 @@ const VALID_SLOTS: RoleSlot[] = ["me", "brother", "dad", "mom"];
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
-export const preferredRegion = "bom1";
 
 /**
  * GET /api/auth/claim-slot?joinCode=SAM-XXXX

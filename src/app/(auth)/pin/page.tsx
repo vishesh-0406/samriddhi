@@ -5,7 +5,6 @@ import { ROLE_SLOT_META } from "@/types/samriddhi";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
-export const preferredRegion = "bom1";
 
 export default async function PinPage({
   searchParams,

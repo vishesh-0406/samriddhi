@@ -5,7 +5,6 @@ import { Expense, HouseholdOverviewRow } from "@/types/samriddhi";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
-export const preferredRegion = "bom1";
 
 export default async function StatsPage() {
   const [{ member }, supabase] = await Promise.all([

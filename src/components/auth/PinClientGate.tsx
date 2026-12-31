@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { LogOut } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
@@ -34,11 +34,6 @@ export function PinClientGate({
 
   const isSetup = !slotDone ? false : needsPinSetup || isResetMode;
 
-  // Warm /ledger bundle while user enters their 4-digit PIN
-  useEffect(() => {
-    router.prefetch("/ledger");
-  }, [router]);
-
   const handlePinComplete = async (pin: string) => {
     setError(null);
 
@@ -69,7 +64,9 @@ export function PinClientGate({
           setError(data.error || "Failed to save PIN");
         } else {
           setUnlocking(true);
-          router.replace("/ledger");
+          // Full browser navigation ensures the fresh HttpOnly PIN cookie is sent without Router Cache collision
+          // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+          window.location.assign("/ledger");
         }
       } catch {
         setError("Network error while saving PIN");
@@ -92,7 +89,9 @@ export function PinClientGate({
         setError(data.error || "Incorrect PIN");
       } else {
         setUnlocking(true);
-        router.replace("/ledger");
+        // Full browser navigation ensures the fresh HttpOnly PIN cookie is sent without Router Cache collision
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+        window.location.assign("/ledger");
       }
     } catch {
       setError("Network error verifying PIN");
