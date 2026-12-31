@@ -41,5 +41,10 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
+# agent instructions & logs
+AGENTS.md
+CLAUDE.md
+*.log
+
 .vercel
 .env*
