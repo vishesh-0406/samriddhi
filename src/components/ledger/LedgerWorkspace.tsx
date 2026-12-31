@@ -218,7 +218,12 @@ export function LedgerWorkspace({
     }
 
     const inserted = data as Expense;
-    setExpenses((prev) => [inserted, ...prev]);
+    setExpenses((prev) =>
+      [inserted, ...prev].sort(
+        (a, b) =>
+          new Date(b.spent_at).getTime() - new Date(a.spent_at).getTime()
+      )
+    );
     // If filtered to an older date, return to All or jump to inserted day so user sees it immediately
     if (selectedDateKey && selectedDateKey !== getISTDayKey(inserted.spent_at)) {
       setSelectedDateKey(null);
@@ -261,6 +266,7 @@ export function LedgerWorkspace({
         payment_mode: data.parsed.payment_mode,
         merchant: data.parsed.merchant,
         note: data.parsed.note,
+        spent_at: data.parsed.spent_at,
         raw_input: text,
       });
     } catch {

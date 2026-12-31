@@ -44,7 +44,15 @@ export function DayGroupedFeed({
       list.push(exp);
       map.set(key, list);
     }
-    return [...map.entries()].sort(([a], [b]) => b.localeCompare(a));
+    return [...map.entries()]
+      .sort(([a], [b]) => b.localeCompare(a))
+      .map(([key, list]) => [
+        key,
+        [...list].sort(
+          (a, b) =>
+            new Date(b.spent_at).getTime() - new Date(a.spent_at).getTime()
+        ),
+      ] as [string, Expense[]]);
   }, [expenses, selectedDateKey]);
 
   if (expenses.length === 0) {

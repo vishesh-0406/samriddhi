@@ -2,9 +2,9 @@ import { generateWithFallback, getGeminiClient } from "@/lib/ai/gemini";
 import {
   ALL_EXPENSE_CATEGORIES,
   CATEGORY_META,
-  ExpenseCategory,
-  NeedOrWant,
-  PaymentMode,
+  type ExpenseCategory,
+  type NeedOrWant,
+  type PaymentMode,
   normalizeLegacyCategory,
 } from "@/types/samriddhi";
 
@@ -17,6 +17,256 @@ export interface ParsedExpenseResult {
   note: string;
   spent_at?: string | null;
   source: "gemini" | "fallback";
+}
+
+export interface ISTContext {
+  todayKey: string;
+  yesterdayKey: string;
+  nowTimeHMS: string;
+  nowIso: string;
+  readableNow: string;
+}
+
+export interface ExtractedTimeInfo {
+  spentAt: string | null;
+  strippedText: string;
+  sawTimePattern: boolean;
+  extractedHours: number[];
+}
+
+function pad2(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+export function getCurrentISTContext(now: Date = new Date()): ISTContext {
+  const partsFormatter = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+  const getParts = (d: Date) => {
+    const parts = partsFormatter.formatToParts(d);
+    const get = (t: string) => parts.find((p) => p.type === t)?.value || "00";
+    const hr = get("hour") === "24" ? "00" : get("hour");
+    return {
+      dayKey: `${get("year")}-${get("month")}-${get("day")}`,
+      hms: `${hr}:${get("minute")}:${get("second")}`,
+    };
+  };
+
+  const today = getParts(now);
+  const yesterday = getParts(new Date(now.getTime() - 24 * 60 * 60 * 1000));
+
+  return {
+    todayKey: today.dayKey,
+    yesterdayKey: yesterday.dayKey,
+    nowTimeHMS: today.hms,
+    nowIso: `${today.dayKey}T${today.hms}+05:30`,
+    readableNow: `${today.dayKey} ${today.hms.slice(0, 5)} IST (+05:30)`,
+  };
+}
+
+function resolve24Hour(
+  rawHour: number,
+  meridiemRaw?: string,
+  periodRaw?: string
+): number | null {
+  if (!Number.isInteger(rawHour) || rawHour < 0 || rawHour > 23) return null;
+
+  const mer = (meridiemRaw || "").replace(/[^a-z]/gi, "").toLowerCase();
+  const per = (periodRaw || "").trim().toLowerCase();
+
+  if (mer === "am") {
+    if (rawHour < 1 || rawHour > 12) return null;
+    return rawHour === 12 ? 0 : rawHour;
+  }
+  if (mer === "pm") {
+    if (rawHour < 1 || rawHour > 12) return null;
+    return rawHour === 12 ? 12 : rawHour + 12;
+  }
+
+  if (per === "evening" || per === "night") {
+    if (rawHour >= 1 && rawHour <= 11) return rawHour + 12;
+    if (rawHour === 12 && per === "night") return 0;
+    return rawHour;
+  }
+  if (per === "afternoon") {
+    if (rawHour >= 1 && rawHour <= 6) return rawHour + 12;
+    return rawHour;
+  }
+  if (per === "noon") {
+    return rawHour === 12 ? 12 : rawHour < 12 ? rawHour + 12 : rawHour;
+  }
+  if (per === "morning") {
+    if (rawHour === 12) return 0;
+    return rawHour;
+  }
+
+  return rawHour;
+}
+
+/**
+ * Deterministically extracts IST (+05:30) timestamp from natural-language phrases
+ * and strips matched time expressions from the string so time digits never corrupt amount_inr.
+ */
+export function extractSpentAtIST(
+  input: string,
+  now: Date = new Date()
+): ExtractedTimeInfo {
+  const ctx = getCurrentISTContext(now);
+  let working = ` ${input} `;
+  let dayWord: "today" | "yesterday" | null = null;
+  let hour24: number | null = null;
+  let minute = 0;
+  let sawTimePattern = false;
+  const extractedHours: number[] = [];
+
+  // 1. Explicit HH:MM with optional day, pre/post period (morning/evening/night), or am/pm
+  const colonTimeRegex =
+    /(?:^|\b)(?:(today|yesterday)\s+)?(?:(?:(?:at|around|by|approx\.?)\s+|(?:in\s+the\s+)?(morning|afternoon|evening|night)\s+){0,2})(\d{1,2}):([0-5]\d)(?:\s*(a\.?\s*m\.?|p\.?\s*m\.?))?(?:\s*(?:in\s+the\s+)?(morning|afternoon|evening|night|noon))?(?!\w)/gi;
+
+  working = working.replace(
+    colonTimeRegex,
+    (
+      match,
+      dayMatch: string | undefined,
+      prePeriod: string | undefined,
+      hStr: string,
+      mStr: string,
+      meridiem: string | undefined,
+      postPeriod: string | undefined
+    ) => {
+      const rawH = Number(hStr);
+      const rawM = Number(mStr);
+      const resolved = resolve24Hour(rawH, meridiem, postPeriod || prePeriod);
+      if (resolved === null || rawM < 0 || rawM > 59) return match;
+
+      sawTimePattern = true;
+      extractedHours.push(rawH);
+      if (dayMatch?.toLowerCase() === "yesterday") dayWord = "yesterday";
+      else if (dayMatch?.toLowerCase() === "today" && !dayWord) dayWord = "today";
+
+      if (hour24 === null) {
+        hour24 = resolved;
+        minute = rawM;
+      }
+      return " ";
+    }
+  );
+
+  // 2. Hour with explicit am/pm (e.g., "yesterday 8 pm", "at 9 am", "around 10 p.m.")
+  const meridiemTimeRegex =
+    /(?:^|\b)(?:(today|yesterday)\s+)?(?:(?:(?:at|around|by|approx\.?)\s+|(?:in\s+the\s+)?(morning|afternoon|evening|night)\s+){0,2})(\d{1,2})\s*(a\.?\s*m\.?|p\.?\s*m\.?)(?:\s*(?:in\s+the\s+)?(morning|afternoon|evening|night|noon))?(?!\w)/gi;
+
+  working = working.replace(
+    meridiemTimeRegex,
+    (
+      match,
+      dayMatch: string | undefined,
+      prePeriod: string | undefined,
+      hStr: string,
+      meridiem: string,
+      postPeriod: string | undefined
+    ) => {
+      const rawH = Number(hStr);
+      const resolved = resolve24Hour(rawH, meridiem, postPeriod || prePeriod);
+      if (resolved === null) return match;
+
+      sawTimePattern = true;
+      extractedHours.push(rawH);
+      if (dayMatch?.toLowerCase() === "yesterday") dayWord = "yesterday";
+      else if (dayMatch?.toLowerCase() === "today" && !dayWord) dayWord = "today";
+
+      if (hour24 === null) {
+        hour24 = resolved;
+        minute = 0;
+      }
+      return " ";
+    }
+  );
+
+  // 3a. Period before hour without colon/am/pm (e.g., "evening 6", "at night 9")
+  const prePeriodHourRegex =
+    /(?:^|\b)(?:(today|yesterday)\s+)?(?:(?:at|around|by|approx\.?)\s+)?(?:in\s+the\s+)?(morning|afternoon|evening|night)\s+(?:(?:at|around|by)\s+)?(\d{1,2})(?!\s*(?:rupees?|rs\.?|inr|₹|\d|\.|,|%|kg|g|ml|l|packets?|pcs|pieces?|plates?|cups?|bottles?))\b/gi;
+
+  working = working.replace(
+    prePeriodHourRegex,
+    (match, dayMatch: string | undefined, period: string, hStr: string) => {
+      const rawH = Number(hStr);
+      if (rawH < 1 || rawH > 12) return match;
+      const resolved = resolve24Hour(rawH, undefined, period);
+      if (resolved === null) return match;
+
+      sawTimePattern = true;
+      extractedHours.push(rawH);
+      if (dayMatch?.toLowerCase() === "yesterday") dayWord = "yesterday";
+      else if (dayMatch?.toLowerCase() === "today" && !dayWord) dayWord = "today";
+
+      if (hour24 === null) {
+        hour24 = resolved;
+        minute = 0;
+      }
+      return " ";
+    }
+  );
+
+  // 3b. Hour before period without colon/am/pm (e.g., "6 evening", "9 in the morning")
+  const postPeriodHourRegex =
+    /(?:^|\b)(?:(today|yesterday)\s+)?(?:(?:at|around|by|approx\.?)\s+)?(\d{1,2})\s+(?:o'?clock\s+)?(?:in\s+the\s+)?(morning|afternoon|evening|night)\b/gi;
+
+  working = working.replace(
+    postPeriodHourRegex,
+    (match, dayMatch: string | undefined, hStr: string, period: string) => {
+      const rawH = Number(hStr);
+      if (rawH < 1 || rawH > 12) return match;
+      const resolved = resolve24Hour(rawH, undefined, period);
+      if (resolved === null) return match;
+
+      sawTimePattern = true;
+      extractedHours.push(rawH);
+      if (dayMatch?.toLowerCase() === "yesterday") dayWord = "yesterday";
+      else if (dayMatch?.toLowerCase() === "today" && !dayWord) dayWord = "today";
+
+      if (hour24 === null) {
+        hour24 = resolved;
+        minute = 0;
+      }
+      return " ";
+    }
+  );
+
+  // 4. Standalone "yesterday" / "today"
+  if (!dayWord) {
+    if (/\byesterday\b/i.test(working)) dayWord = "yesterday";
+    else if (/\btoday\b/i.test(working)) dayWord = "today";
+  }
+
+  working = working
+    .replace(/\b(today|yesterday|around|approx\.?)\b/gi, " ")
+    .replace(/\bat\s*$/i, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  let spentAt: string | null = null;
+  const targetDayKey = dayWord === "yesterday" ? ctx.yesterdayKey : ctx.todayKey;
+
+  if (hour24 !== null) {
+    spentAt = `${targetDayKey}T${pad2(hour24)}:${pad2(minute)}:00+05:30`;
+  } else if (dayWord === "yesterday") {
+    spentAt = `${ctx.yesterdayKey}T${ctx.nowTimeHMS}+05:30`;
+  }
+
+  return {
+    spentAt,
+    strippedText: working,
+    sawTimePattern,
+    extractedHours,
+  };
 }
 
 const EDUCATION_KEYWORDS =
@@ -108,20 +358,38 @@ Return strict JSON only: {"need_or_want": "need" | "want"}`;
 }
 
 const VALID_MODES: PaymentMode[] = ["upi", "cash", "card", "netbanking", "other"];
+const QUANTITY_UNIT_REGEX =
+  /\b(packets?|pcs|pieces?|plates?|cups?|bottles?|kg|liters?|litres?|boxes?|cans?|bars?|nos?|qty)\b|\b\d+\s*[x*]\s*\d+/i;
+
+function extractCurrencyAmount(text: string): { amount: number; matchedToken: string } | null {
+  // Prefer explicit currency-prefixed or currency-suffixed numbers first
+  const explicitMatch =
+    text.match(/(?:₹|rs\.?|inr)\s*(\d+(?:,\d+)*(?:\.\d{1,2})?)/i) ||
+    text.match(/(\d+(?:,\d+)*(?:\.\d{1,2})?)\s*(?:rupees?|rs\.?|inr)\b/i) ||
+    text.match(/(\d+(?:,\d+)*(?:\.\d{1,2})?)/);
+  if (!explicitMatch) return null;
+  const amount = Number(explicitMatch[1].replace(/,/g, ""));
+  if (!Number.isFinite(amount) || amount <= 0) return null;
+  return { amount, matchedToken: explicitMatch[0] };
+}
 
 /**
  * Deterministic fallback parser mapping casual/typo-ridden Indian phrases to the 17-category taxonomy.
  * Used only when GEMINI_API_KEY is unset or when Gemini throws/times out.
  */
-export function fallbackParseExpense(input: string): ParsedExpenseResult | null {
+export function fallbackParseExpense(
+  input: string,
+  now: Date = new Date()
+): ParsedExpenseResult | null {
   const cleaned = input.trim();
-  const amountMatch = cleaned.match(/(?:₹|rs\.?|inr)?\s*(\d+(?:,\d+)*(?:\.\d{1,2})?)/i);
-  if (!amountMatch) return null;
+  const istCtx = getCurrentISTContext(now);
+  const timeInfo = extractSpentAtIST(cleaned, now);
+  const amountSource = timeInfo.strippedText || cleaned;
+  const extracted = extractCurrencyAmount(amountSource);
+  if (!extracted) return null;
 
-  const amount = Number(amountMatch[1].replace(/,/g, ""));
-  if (!Number.isFinite(amount) || amount <= 0) return null;
-
-  const lower = cleaned.toLowerCase();
+  const amount = extracted.amount;
+  const lower = amountSource.toLowerCase();
 
   let category: ExpenseCategory = "miscellaneous";
 
@@ -152,7 +420,7 @@ export function fallbackParseExpense(input: string): ParsedExpenseResult | null 
   } else if (SNACK_DRINK_WANT_KEYWORDS.test(lower) || /\b(lunch|dinner|breakfast|food|meal|tiffin|mess)\b/.test(lower)) {
     // Check snacks/chips/beverages BEFORE groceries so kurkure/kukure/lays/biscuit/maggi map to food_and_drinks
     category = "food_and_drinks";
-  } else if (/\b(milk|sabzi|veg|vegetable|fruit|grocery|groceries|blinkit|zepto|instamart|dmart|bigbasket|kirana|ration|curd|paneer|bread|eggs|atta|rice|dal)\b/.test(lower)) {
+  } else if (/\b(milk|sabzi|veg|vegetable|fruit|grocery|groceries|blinkit|zepto|instamart|dmart|bigbasket|kirana|ration|curd|paneer|meat|chicken|mutton|fish|bread|eggs|atta|rice|dal)\b/.test(lower)) {
     category = "groceries";
   } else if (/\b(electricity|bescom|water|gas|wifi|broadband|act|jio|airtel|recharge|bill|dth|postpaid|utility|utilities)\b/.test(lower)) {
     category = "bills_and_utilities";
@@ -166,13 +434,13 @@ export function fallbackParseExpense(input: string): ParsedExpenseResult | null 
   else if (/\b(netbanking|neft|imps|rtgs)\b/.test(lower)) payment_mode = "netbanking";
   else if (/\b(upi|gpay|phonepe|paytm|bhim)\b/.test(lower)) payment_mode = "upi";
 
-  const note = cleaned
-    .replace(amountMatch[0], "")
-    .replace(/\b(upi|cash|card|gpay|phonepe|paytm|via|by|for|rs|inr)\b/gi, "")
+  const note = amountSource
+    .replace(extracted.matchedToken, "")
+    .replace(/\b(upi|cash|card|gpay|phonepe|paytm|via|by|for|rs\.?|inr|rupees?|at|around|today|yesterday)\b/gi, "")
     .replace(/\s+/g, " ")
     .trim();
 
-  const need_or_want = heuristicNeedOrWant(category, note || cleaned);
+  const need_or_want = heuristicNeedOrWant(category, note || amountSource);
 
   return {
     amount_inr: amount,
@@ -181,16 +449,47 @@ export function fallbackParseExpense(input: string): ParsedExpenseResult | null 
     payment_mode,
     merchant: note ? note.slice(0, 50) : null,
     note: note || CATEGORY_META[category].label,
+    spent_at: timeInfo.spentAt || istCtx.nowIso,
     source: "fallback",
   };
 }
 
+function normalizeSpentAtIST(rawSpentAt: unknown): string | null {
+  if (!rawSpentAt) return null;
+  const s = String(rawSpentAt).trim();
+  if (!s) return null;
+  const d = new Date(s);
+  if (Number.isNaN(d.getTime())) return null;
+  return getCurrentISTContext(d).nowIso;
+}
+
 function normalizeAiParsedExpense(
   parsed: Record<string, unknown>,
-  defaultNote: string
+  defaultNote: string,
+  options?: {
+    rawInput?: string;
+    istCtx?: ISTContext;
+    timeInfo?: ExtractedTimeInfo;
+    defaultToNow?: boolean;
+  }
 ): ParsedExpenseResult | null {
-  const amount = Number(parsed?.amount_inr);
+  let amount = Number(parsed?.amount_inr);
   if (!Number.isFinite(amount) || amount <= 0) return null;
+
+  // Guard against LLM multiplying a time-of-day digit by the price (e.g., 80 * 6 from "6:12" = 480)
+  if (options?.timeInfo?.sawTimePattern && options.rawInput) {
+    const hasQuantityUnit = QUANTITY_UNIT_REGEX.test(options.rawInput);
+    const isolated = extractCurrencyAmount(options.timeInfo.strippedText || "");
+    if (!hasQuantityUnit && isolated && amount !== isolated.amount) {
+      const ratio = amount / isolated.amount;
+      const looksLikeTimeMultiplication =
+        options.timeInfo.extractedHours.some((h) => h > 1 && Math.abs(ratio - h) < 0.01) ||
+        amount > isolated.amount;
+      if (looksLikeTimeMultiplication) {
+        amount = isolated.amount;
+      }
+    }
+  }
 
   let category = normalizeLegacyCategory(String(parsed.category || ""));
 
@@ -232,6 +531,14 @@ function normalizeAiParsedExpense(
       ? rawNeedWant
       : heuristicNeedOrWant(category, combinedText);
 
+  let spentAt: string | null = options?.timeInfo?.spentAt || null;
+  if (!spentAt) {
+    spentAt = normalizeSpentAtIST(parsed.spent_at);
+  }
+  if (!spentAt && options?.defaultToNow && options.istCtx) {
+    spentAt = options.istCtx.nowIso;
+  }
+
   return {
     amount_inr: amount,
     category,
@@ -239,7 +546,7 @@ function normalizeAiParsedExpense(
     payment_mode,
     merchant: merchantStr,
     note: noteStr || CATEGORY_META[category].label,
-    spent_at: parsed.spent_at ? String(parsed.spent_at) : null,
+    spent_at: spentAt,
     source: "gemini",
   };
 }
@@ -278,16 +585,33 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   });
 }
 
-export async function parseNaturalExpense(input: string): Promise<ParsedExpenseResult | null> {
+export async function parseNaturalExpense(
+  input: string,
+  now: Date = new Date()
+): Promise<ParsedExpenseResult | null> {
+  const istCtx = getCurrentISTContext(now);
+  const timeInfo = extractSpentAtIST(input, now);
+
   const ai = getGeminiClient();
   if (!ai) {
-    return fallbackParseExpense(input);
+    return fallbackParseExpense(input, now);
   }
 
   try {
     const prompt = `Extract an Indian household expense from this user message: "${input}".
+Current IST Date & Time (Asia/Kolkata, +05:30): ${istCtx.readableNow} (ISO: ${istCtx.nowIso})
+Today IST date: ${istCtx.todayKey} | Yesterday IST date: ${istCtx.yesterdayKey}
+Text with time phrase removed: "${timeInfo.strippedText || input}"
 
 ${PARSER_SYSTEM_STEPS}
+
+CRITICAL AMOUNT & TIME RULES:
+1. NEVER multiply a time-of-day number (like 6 in "6:12", 9 in "9:00 a.m.", 11 in "11:30 morning", or 8 in "8 pm") by the price!
+   Example: "80 rupees for Maggie at evening 6:12" -> amount_inr MUST be 80 (NEVER 480).
+   Example: "100 rupees for meat today at around 9:00 a.m." -> amount_inr MUST be 100.
+   Only multiply if an explicit quantity unit is present (e.g., "2 packets of 20").
+2. Extract any explicit or relative time ("today at 9:00 a.m.", "around 9:26 am", "evening 6:12", "11:30 morning", "yesterday 8 pm") and return spent_at as an ISO-8601 timestamp with +05:30 offset (e.g., "${istCtx.todayKey}T18:12:00+05:30"). If no time is mentioned, return spent_at: null.
+3. Do NOT include time phrases ("at evening 6:12", "today around 9 am") inside the returned "note".
 
 Return strict JSON only:
 - amount_inr (number > 0)
@@ -295,7 +619,8 @@ Return strict JSON only:
 - need_or_want ("need" or "want")
 - payment_mode ("upi" | "cash" | "card" | "netbanking" | "other", default "upi")
 - merchant (short clean string or null)
-- note (clean, spell-corrected 1-4 word description)`;
+- spent_at (ISO 8601 string with +05:30 offset or null)
+- note (clean, spell-corrected 1-4 word description without time phrases)`;
 
     const response = await withTimeout(
       generateWithFallback(ai, {
@@ -309,9 +634,16 @@ Return strict JSON only:
 
     const raw = response.text?.trim() || "";
     const parsed = JSON.parse(raw) as Record<string, unknown>;
-    return normalizeAiParsedExpense(parsed, input.slice(0, 80)) || fallbackParseExpense(input);
+    return (
+      normalizeAiParsedExpense(parsed, timeInfo.strippedText.slice(0, 80) || input.slice(0, 80), {
+        rawInput: input,
+        istCtx,
+        timeInfo,
+        defaultToNow: true,
+      }) || fallbackParseExpense(input, now)
+    );
   } catch {
-    return fallbackParseExpense(input);
+    return fallbackParseExpense(input, now);
   }
 }
 

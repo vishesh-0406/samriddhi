@@ -1,16 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const SPLASH_SESSION_KEY = "samriddhi_splash_seen";
 
 export function SplashIntro() {
   const [phase, setPhase] = useState<"idle" | "visible" | "fading" | "hidden">("idle");
+  const fadeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    let fadeTimer: ReturnType<typeof setTimeout> | undefined;
-    let hideTimer: ReturnType<typeof setTimeout> | undefined;
-
     const startTimer = setTimeout(() => {
       try {
         if (sessionStorage.getItem(SPLASH_SESSION_KEY) === "1") {
@@ -23,14 +22,14 @@ export function SplashIntro() {
       }
 
       setPhase("visible");
-      fadeTimer = setTimeout(() => setPhase("fading"), 3000);
-      hideTimer = setTimeout(() => setPhase("hidden"), 3450);
+      fadeTimerRef.current = setTimeout(() => setPhase("fading"), 550);
+      hideTimerRef.current = setTimeout(() => setPhase("hidden"), 750);
     }, 0);
 
     return () => {
       clearTimeout(startTimer);
-      if (fadeTimer) clearTimeout(fadeTimer);
-      if (hideTimer) clearTimeout(hideTimer);
+      if (fadeTimerRef.current) clearTimeout(fadeTimerRef.current);
+      if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
     };
   }, []);
 
@@ -39,8 +38,9 @@ export function SplashIntro() {
   }
 
   const dismissEarly = () => {
-    setPhase("fading");
-    setTimeout(() => setPhase("hidden"), 280);
+    if (fadeTimerRef.current) clearTimeout(fadeTimerRef.current);
+    if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
+    setPhase("hidden");
   };
 
   return (
@@ -52,7 +52,7 @@ export function SplashIntro() {
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " " || e.key === "Escape") dismissEarly();
       }}
-      className={`fixed inset-0 z-100 flex flex-col items-center justify-center bg-[#0a0f0d] px-6 text-center transition-opacity duration-450 select-none ${
+      className={`fixed inset-0 z-100 flex flex-col items-center justify-center bg-[#0a0f0d] px-6 text-center transition-opacity duration-200 select-none ${
         phase === "fading" ? "pointer-events-none opacity-0" : "opacity-100"
       }`}
     >

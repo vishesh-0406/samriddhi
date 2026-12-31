@@ -143,19 +143,19 @@ a,
 
 .splash-float-3d {
   transform-style: preserve-3d;
-  animation: splashFloat3d 3s ease-in-out infinite;
+  animation: splashFloat3d 0.75s ease-in-out 1;
 }
 
 .splash-sheen-sweep {
-  animation: splashSheen 2.4s ease-in-out 0.15s infinite;
+  animation: splashSheen 0.7s ease-in-out 0.05s 1;
 }
 
 .splash-shadow-pulse {
-  animation: splashShadowPulse 3s ease-in-out infinite;
+  animation: splashShadowPulse 0.75s ease-in-out 1;
 }
 
 .splash-fade-up {
-  animation: splashFadeUp 0.55s ease-out 0.15s both;
+  animation: splashFadeUp 0.28s ease-out 0.05s both;
 }
 
 @media (prefers-reduced-motion: reduce) {

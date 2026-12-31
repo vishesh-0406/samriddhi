@@ -18,7 +18,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Please enter or speak an expense." }, { status: 400 });
   }
 
-  const parsed = await parseNaturalExpense(text);
+  const parsed = await parseNaturalExpense(text, new Date());
   if (!parsed) {
     return NextResponse.json(
       { error: "Could not detect an amount. Try e.g. '180 lunch' or '500 fuel UPI'." },
