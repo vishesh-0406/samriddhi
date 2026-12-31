@@ -8,21 +8,24 @@ const PIN_COOKIE_NAME = "samriddhi_pin_uid";
 const MAX_ATTEMPTS = 5;
 const LOCK_MINUTES = 5;
 
+export const preferredRegion = "bom1";
+
 /**
  * POST /api/auth/pin
  * body: { action: "setup" | "verify" | "reset", pin: "1234" }
  */
 export async function POST(request: Request) {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const [{ data: { user } }, body, cookieStore] = await Promise.all([
+    supabase.auth.getUser(),
+    request.json().catch(() => ({})),
+    cookies(),
+  ]);
 
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const body = await request.json();
   const action = body?.action as "setup" | "verify" | "reset";
   const pin = String(body?.pin || "");
 
@@ -40,8 +43,6 @@ export async function POST(request: Request) {
   if (error || !member) {
     return NextResponse.json({ error: "Member profile not found" }, { status: 404 });
   }
-
-  const cookieStore = await cookies();
 
   if (action === "setup" || action === "reset") {
     if (member.pin_hash && action === "setup") {
@@ -125,10 +126,12 @@ export async function POST(request: Request) {
       );
     }
 
-    await admin
-      .from("members")
-      .update({ pin_failed_attempts: 0, pin_locked_until: null })
-      .eq("id", user.id);
+    if ((member.pin_failed_attempts || 0) > 0 || member.pin_locked_until !== null) {
+      await admin
+        .from("members")
+        .update({ pin_failed_attempts: 0, pin_locked_until: null })
+        .eq("id", user.id);
+    }
 
     cookieStore.set(PIN_COOKIE_NAME, user.id, {
       httpOnly: true,

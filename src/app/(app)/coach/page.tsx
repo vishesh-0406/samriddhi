@@ -10,6 +10,7 @@ const EXPENSE_AUDIT_COLUMNS =
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
+export const preferredRegion = "bom1";
 
 export default async function CoachPage() {
   const [{ member }, supabase] = await Promise.all([

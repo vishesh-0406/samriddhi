@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { LogOut } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
@@ -29,9 +29,15 @@ export function PinClientGate({
   const [slotDone, setSlotDone] = useState(!needsSlotClaim);
   const [setupFirstPin, setSetupFirstPin] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [unlocking, setUnlocking] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const isSetup = !slotDone ? false : needsPinSetup || isResetMode;
+
+  // Warm /ledger bundle while user enters their 4-digit PIN
+  useEffect(() => {
+    router.prefetch("/ledger");
+  }, [router]);
 
   const handlePinComplete = async (pin: string) => {
     setError(null);
@@ -62,8 +68,8 @@ export function PinClientGate({
           setSetupFirstPin(null);
           setError(data.error || "Failed to save PIN");
         } else {
+          setUnlocking(true);
           router.replace("/ledger");
-          router.refresh();
         }
       } catch {
         setError("Network error while saving PIN");
@@ -85,8 +91,8 @@ export function PinClientGate({
       if (!res.ok) {
         setError(data.error || "Incorrect PIN");
       } else {
+        setUnlocking(true);
         router.replace("/ledger");
-        router.refresh();
       }
     } catch {
       setError("Network error verifying PIN");
@@ -146,7 +152,8 @@ export function PinClientGate({
                 ? "Re-enter the same 4 digits to lock your vault"
                 : "Used for fast daily unlocking on this device"
             }
-            loading={loading}
+            loading={loading || unlocking}
+            statusText={unlocking ? "Unlocking..." : "Saving PIN..."}
             error={error}
             onComplete={handlePinComplete}
           />
@@ -154,7 +161,8 @@ export function PinClientGate({
           <PinKeypad
             title={`Welcome back, ${memberName || "Member"}`}
             subtitle={`Enter your 4-digit PIN (${roleLabel || "Vault"})`}
-            loading={loading}
+            loading={loading || unlocking}
+            statusText={unlocking ? "Unlocking..." : "Unlocking..."}
             error={error}
             onComplete={handlePinComplete}
             onForgotPin={handleSignOut}

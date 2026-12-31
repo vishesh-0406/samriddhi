@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Delete, Lock, ShieldCheck } from "lucide-react";
+import { Delete, Loader2, Lock, ShieldCheck } from "lucide-react";
 
 interface PinKeypadProps {
   title: string;
   subtitle: string;
   loading?: boolean;
+  statusText?: string;
   error?: string | null;
   onComplete: (pin: string) => void;
   onForgotPin?: () => void;
@@ -16,6 +17,7 @@ export function PinKeypad({
   title,
   subtitle,
   loading = false,
+  statusText = "Unlocking...",
   error = null,
   onComplete,
   onForgotPin,
@@ -35,7 +37,7 @@ export function PinKeypad({
         if (prev.length >= 4) return prev;
         const next = prev + d;
         if (next.length === 4) {
-          setTimeout(() => onComplete(next), 90);
+          setTimeout(() => onComplete(next), 0);
         }
         return next;
       });
@@ -96,8 +98,15 @@ export function PinKeypad({
         })}
       </div>
 
-      <div className="mt-4 min-h-5 text-center text-xs font-medium text-rose-600 dark:text-rose-400">
-        {error || ""}
+      <div className="mt-4 flex min-h-5 items-center justify-center text-center text-xs font-medium">
+        {loading ? (
+          <span className="inline-flex items-center gap-1.5 text-[#0F5132] dark:text-[#45B87E]">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            {statusText}
+          </span>
+        ) : error ? (
+          <span className="text-rose-600 dark:text-rose-400">{error}</span>
+        ) : null}
       </div>
 
       {/* Numeric Keypad */}

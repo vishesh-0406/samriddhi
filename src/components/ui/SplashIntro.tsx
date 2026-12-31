@@ -11,6 +11,16 @@ export function SplashIntro() {
 
   useEffect(() => {
     const startTimer = setTimeout(() => {
+      const isStandalone =
+        typeof window !== "undefined" &&
+        (window.matchMedia?.("(display-mode: standalone)")?.matches ||
+          (window.navigator as Navigator & { standalone?: boolean }).standalone === true);
+
+      if (isStandalone) {
+        setPhase("hidden");
+        return;
+      }
+
       try {
         if (sessionStorage.getItem(SPLASH_SESSION_KEY) === "1") {
           setPhase("hidden");
